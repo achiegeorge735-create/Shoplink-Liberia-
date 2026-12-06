@@ -1,181 +1,24 @@
-const $ = (s) => document.querySelector(s);
-const money = (amount, currency) => currency === "LRD"
-  ? `L$ ${Number(amount).toLocaleString("en-US")}`
-  : `$ ${Number(amount).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-
-const defaultShops = [
-  {id:"s1",name:"Monrovia Fresh Mart",category:"Groceries",icon:"🥬",location:"Monrovia"},
-  {id:"s2",name:"Capital Fashion",category:"Fashion",icon:"👕",location:"Paynesville"},
-  {id:"s3",name:"Tech Corner",category:"Electronics",icon:"🎧",location:"Sinkor"},
-  {id:"s4",name:"Home Essentials",category:"Home",icon:"🏠",location:"Gardnersville"}
-];
-const defaultProducts = [
-  {id:"p1",shopId:"s1",name:"Fresh rice · 5kg",category:"Groceries",emoji:"🍚",priceLRD:1800,priceUSD:10.00},
-  {id:"p2",shopId:"s1",name:"Cooking oil · 1L",category:"Groceries",emoji:"🫗",priceLRD:650,priceUSD:3.50},
-  {id:"p3",shopId:"s1",name:"Fresh bananas",category:"Groceries",emoji:"🍌",priceLRD:350,priceUSD:2.00},
-  {id:"p4",shopId:"s2",name:"Classic T-shirt",category:"Fashion",emoji:"👕",priceLRD:2200,priceUSD:12.00},
-  {id:"p5",shopId:"s2",name:"Everyday sneakers",category:"Fashion",emoji:"👟",priceLRD:6500,priceUSD:35.00},
-  {id:"p6",shopId:"s3",name:"Wireless headphones",category:"Electronics",emoji:"🎧",priceLRD:8500,priceUSD:45.00},
-  {id:"p7",shopId:"s3",name:"Power bank",category:"Electronics",emoji:"🔋",priceLRD:5000,priceUSD:27.00},
-  {id:"p8",shopId:"s4",name:"Table lamp",category:"Home",emoji:"💡",priceLRD:3200,priceUSD:17.00}
-];
-
-let db;
-let state = {currency:"LRD",category:"All",query:"",shopFilter:null,cart:[]};
-let shops = [], products = [];
-
-function openDB(){
-  return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("ShopLinkLiberia",1);
-    request.onupgradeneeded=()=>{
-      const d=request.result;
-      d.createObjectStore("data");
-    };
-    request.onsuccess=()=>resolve(request.result);
-    request.onerror=()=>reject(request.error);
-  });
-}
-function getData(key){
-  return new Promise((resolve,reject)=>{
-    const r=db.transaction("data","readonly").objectStore("data").get(key);
-    r.onsuccess=()=>resolve(r.result);
-    r.onerror=()=>reject(r.error);
-  });
-}
-function saveData(key,value){
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction("data","readwrite");
-    tx.objectStore("data").put(value,key);
-    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
-  });
-}
-async function init(){
-  try{
-    db=await openDB();
-    shops=await getData("shops") || defaultShops;
-    products=await getData("products") || defaultProducts;
-    state.cart=await getData("cart") || [];
-    state.currency=await getData("currency") || "LRD";
-    await saveData("shops",shops);await saveData("products",products);
-  }catch(e){
-    shops=defaultShops;products=defaultProducts;
-    toast("Local storage unavailable in this browser.");
-  }
-  $("#currencyBtn").textContent=state.currency+" ▾";
-  render();
-  updateNetwork();
-}
-function persist(){
-  if(!db)return;
-  saveData("cart",state.cart);
-  saveData("currency",state.currency);
-  saveData("products",products);
-  saveData("shops",shops);
-}
-function shopById(id){return shops.find(s=>s.id===id)||{name:"Local shop",icon:"🏪"}}
-function renderShops(){
-  const list=state.shopFilter?shops.filter(s=>s.id===state.shopFilter):shops;
-  $("#shopList").innerHTML=list.map(s=>`<button class="shop-card" data-shop="${s.id}"><span class="shop-icon">${s.icon}</span><span><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.location||"Liberia")}</small></span></button>`).join("");
-  $("#shopList").querySelectorAll("[data-shop]").forEach(b=>b.onclick=()=>{state.shopFilter=b.dataset.shop;renderProducts();toast("Showing products from "+shopById(state.shopFilter).name);});
-}
-function renderProducts(){
-  let filtered=products.filter(p=>(state.category==="All"||p.category===state.category)&&(!state.shopFilter||p.shopId===state.shopFilter));
-  if(state.query){
-    const q=state.query.toLowerCase();
-    filtered=filtered.filter(p=>(p.name+" "+p.category+" "+shopById(p.shopId).name).toLowerCase().includes(q));
-  }
-  $("#productHeading").textContent=state.shopFilter?shopById(state.shopFilter).name:state.category==="All"?"Popular products":state.category;
-  $("#productCount").textContent=filtered.length+" items";
-  $("#productGrid").innerHTML=filtered.map(p=>`<article class="product-card"><div class="product-art"><span class="tag">${escapeHTML(p.category)}</span>${p.emoji||"📦"}</div><div class="product-info"><small>${escapeHTML(shopById(p.shopId).name)}</small><h3>${escapeHTML(p.name)}</h3><div class="product-bottom"><span class="price">${money(state.currency==="LRD"?p.priceLRD:p.priceUSD,state.currency)}</span><button class="add-btn" data-add="${p.id}" aria-label="Add ${escapeHTML(p.name)} to cart">+</button></div></div></article>`).join("");
-  $("#emptyState").classList.toggle("hidden",filtered.length!==0);
-  $("#productGrid").querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>addToCart(b.dataset.add));
-}
-function render(){
-  renderShops();renderProducts();renderCartBadge();
-}
-function renderCartBadge(){
-  $("#cartBadge").textContent=state.cart.reduce((n,i)=>n+i.qty,0);
-}
-function addToCart(id){
-  const found=state.cart.find(i=>i.id===id);
-  if(found)found.qty++;else state.cart.push({id,qty:1});
-  persist();renderCartBadge();toast("Added to your cart");
-}
-function cartTotal(){
-  return state.cart.reduce((sum,item)=>{
-    const p=products.find(x=>x.id===item.id);return sum+(p?(state.currency==="LRD"?p.priceLRD:p.priceUSD)*item.qty:0);
-  },0);
-}
-function showSheet(title,html){
-  $("#sheetTitle").textContent=title;$("#sheetContent").innerHTML=html;$("#overlay").classList.remove("hidden");
-}
-function closeSheet(){$("#overlay").classList.add("hidden")}
-function openCart(){
-  if(!state.cart.length){showSheet("Your cart",'<p class="empty">Your cart is empty. Add a few products to get started.</p>');return;}
-  const lines=state.cart.map(item=>{
-    const p=products.find(x=>x.id===item.id);if(!p)return "";
-    return `<div class="cart-line"><div class="cart-emoji">${p.emoji||"📦"}</div><div class="cart-line-info"><strong>${escapeHTML(p.name)}</strong><small>${money(state.currency==="LRD"?p.priceLRD:p.priceUSD,state.currency)} · ${escapeHTML(shopById(p.shopId).name)}</small></div><div class="qty"><button data-dec="${p.id}">−</button><b>${item.qty}</b><button data-inc="${p.id}">+</button></div></div>`;
-  }).join("");
-  showSheet("Your cart",`${lines}<div class="total-row"><span>Estimated total</span><span>${money(cartTotal(),state.currency)}</span></div><button class="full-btn" id="saveOrder">Save order on this phone</button><p class="muted-note">This saves a local order only. It does not send the order to a shop or make a Mobile Money payment while offline.</p>`);
-  $("#sheetContent").querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>changeQty(b.dataset.inc,1));
-  $("#sheetContent").querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>changeQty(b.dataset.dec,-1));
-  $("#saveOrder").onclick=saveOrder;
-}
-function changeQty(id,delta){
-  const item=state.cart.find(i=>i.id===id);if(!item)return;
-  item.qty+=delta;if(item.qty<=0)state.cart=state.cart.filter(i=>i.id!==id);
-  persist();renderCartBadge();openCart();
-}
-async function saveOrder(){
-  const orders=await getData("orders")||[];
-  orders.push({id:"SL-"+Date.now(),createdAt:new Date().toISOString(),currency:state.currency,items:state.cart.map(i=>({...i})),total:cartTotal(),status:"Saved on this device"});
-  await saveData("orders",orders);state.cart=[];persist();renderCartBadge();
-  showSheet("Order saved",'<div class="empty"><div style="font-size:42px">✓</div><strong>Your order is saved on this phone.</strong><p>It has not been sent to the shop. Connect to the internet in a future version to sync orders.</p></div><button class="full-btn" id="doneBtn">Done</button>');
-  $("#doneBtn").onclick=closeSheet;
-}
-function openOwner(){
-  showSheet("Shop owner · Add product",`
-    <p class="muted-note">Demo mode: products are saved only on this device. Shop registration and shared listings come in a later version.</p>
-    <label class="field"><span>Shop</span><select id="ownerShop">${shops.map(s=>`<option value="${s.id}">${escapeHTML(s.name)}</option>`).join("")}</select></label>
-    <label class="field"><span>Product name</span><input id="newName" placeholder="e.g. Bag of rice"></label>
-    <label class="field"><span>Category</span><select id="newCategory"><option>Groceries</option><option>Fashion</option><option>Electronics</option><option>Home</option><option>Other</option></select></label>
-    <label class="field"><span>LRD price</span><input id="newLRD" type="number" min="0" placeholder="Price in Liberian dollars"></label>
-    <label class="field"><span>USD price</span><input id="newUSD" type="number" min="0" step="0.01" placeholder="Price in US dollars"></label>
-    <label class="field"><span>Product emoji (optional)</span><input id="newEmoji" maxlength="4" placeholder="📦"></label>
-    <button class="full-btn" id="saveProduct">Save product on this phone</button>`);
-  $("#saveProduct").onclick=async()=>{
-    const name=$("#newName").value.trim(),lrd=Number($("#newLRD").value),usd=Number($("#newUSD").value);
-    if(!name||lrd<=0||usd<=0){toast("Enter a name and both prices.");return;}
-    products.unshift({id:"local-"+Date.now(),shopId:$("#ownerShop").value,name,category:$("#newCategory").value,priceLRD:lrd,priceUSD:usd,emoji:$("#newEmoji").value.trim()||"📦"});
-    await saveData("products",products);closeSheet();state.category="All";state.shopFilter=null;render();toast("Product saved on this phone");
-  };
-}
-function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-let toastTimer;
-function toast(message){const t=$("#toast");t.textContent=message;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2100);}
-function updateNetwork(){
-  const online=navigator.onLine;
-  $("#networkStatus").textContent=online?"Internet connected":"You are offline";
-  $(".status-dot").style.background=online?"#24a35a":"#e9a23b";
-}
-$("#currencyBtn").onclick=()=>{state.currency=state.currency==="LRD"?"USD":"LRD";$("#currencyBtn").textContent=state.currency+" ▾";persist();renderProducts();toast("Prices shown in "+state.currency);};
-$("#searchInput").oninput=e=>{state.query=e.target.value;state.shopFilter=null;renderProducts();};
-$("#clearSearch").onclick=()=>{$("#searchInput").value="";state.query="";renderProducts();};
-$("#categories").querySelectorAll("[data-category]").forEach(b=>b.onclick=()=>{
-  state.category=b.dataset.category;state.shopFilter=null;
-  $("#categories").querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x===b));renderProducts();
-});
-$("#showAllShops").onclick=()=>{state.shopFilter=null;renderShops();renderProducts();toast("Showing all shops");};
-$("#openOwner").onclick=openOwner;
-$("#closeSheet").onclick=closeSheet;
-$("#overlay").onclick=e=>{if(e.target.id==="overlay")closeSheet();};
-document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x===b));
-  if(b.dataset.tab==="cart")openCart();
-  if(b.dataset.tab==="owner")openOwner();
-  if(b.dataset.tab==="shops"){state.shopFilter=null;renderShops();renderProducts();toast("Browse the shops above");}
-  if(b.dataset.tab==="home"){state.shopFilter=null;state.category="All";render();window.scrollTo({top:0,behavior:"smooth"});}
-});
-window.addEventListener("online",updateNetwork);window.addEventListener("offline",updateNetwork);
-if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
-init();
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=(n,c)=>c==="LRD"?`L$ ${Number(n||0).toLocaleString()}`:`$ ${Number(n||0).toFixed(2)}`;
+const cfg=window.SHOPLINK_CONFIG||{};let db,session=null,profile=null,shops=[],products=[],cart=JSON.parse(localStorage.slcart||"[]"),currency=localStorage.slcurrency||"LRD",category="All",query="",shopFilter=null;
+const shop=id=>shops.find(s=>s.id===id)||{name:"Shop",location:"Liberia"};
+function toast(m){let t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2300)}
+function show(title,html){$("#sheetTitle").textContent=title;$("#sheet").innerHTML=html;$("#overlay").classList.remove("hidden")}
+function close(){ $("#overlay").classList.add("hidden") }
+function saveCart(){localStorage.slcart=JSON.stringify(cart);$("#badge").textContent=cart.reduce((n,x)=>n+x.qty,0)}
+function render(){let sl=shopFilter?shops.filter(s=>s.id===shopFilter):shops;$("#shops").innerHTML=sl.length?sl.map(s=>`<button class="shop" data-shop="${s.id}">🏪 <span><b>${esc(s.name)}</b><small>${esc(s.location)} · ${esc(s.category)}</small></span></button>`).join(""):"<p>No active shops yet.</p>";$("#shops").querySelectorAll("[data-shop]").forEach(b=>b.onclick=()=>{shopFilter=b.dataset.shop;drawProducts()});drawProducts();saveCart()}
+function drawProducts(){let a=products.filter(p=>(category==="All"||p.category===category)&&(!shopFilter||p.shop_id===shopFilter));if(query)a=a.filter(p=>(p.name+" "+p.category+" "+shop(p.shop_id).name).toLowerCase().includes(query));$("#productTitle").textContent=shopFilter?shop(shopFilter).name:(category==="All"?"Popular products":category);$("#count").textContent=a.length+" items";$("#products").innerHTML=a.map(p=>`<article class="product"><div class="art">${esc(p.emoji||"📦")}<small>${esc(p.category)}</small></div><div class="pinfo"><small>${esc(shop(p.shop_id).name)}</small><h3>${esc(p.name)}</h3><div class="pfoot"><b>${money(currency==="LRD"?p.price_lrd:p.price_usd,currency)}</b><button data-add="${p.id}">+</button></div></div></article>`).join("");$("#empty").classList.toggle("hidden",a.length>0);$("#products").querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let x=cart.find(i=>i.id===b.dataset.add);x?x.qty++:cart.push({id:b.dataset.add,qty:1});saveCart();toast("Added to cart")})}
+async function refresh(){if(!navigator.onLine){try{({shops=[],products=[]}=JSON.parse(localStorage.slcache||"{}"))}catch{}render();return}let [s,p]=await Promise.all([db.from("shops").select("id,name,category,location,is_active").eq("is_active",true),db.from("products").select("id,shop_id,name,category,emoji,price_lrd,price_usd,is_available").eq("is_available",true)]);if(!s.error)shops=s.data||[];if(!p.error)products=p.data||[];localStorage.slcache=JSON.stringify({shops,products});render()}
+async function profileLoad(){profile=null;if(session){let r=await db.from("profiles").select("*").eq("id",session.user.id).maybeSingle();profile=r.data}$("#account").textContent=session?(profile?.full_name?.split(" ")[0]||"Account"):"Sign in"}
+function auth(){show("ShopLink account",`<div class="tabs"><button id="signinTab">Sign in</button><button id="signupTab">Create account</button></div><div id="authFields"></div>`);let mode="in";function draw(){$("#authFields").innerHTML=(mode==="up"?`<label class="field">Full name<input id="fullName"></label><label class="field">Phone<input id="phone"></label>`:"")+`<label class="field">Email<input id="email" type="email"></label><label class="field">Password<input id="password" type="password"></label><button class="full" id="go">${mode==="up"?"Create account":"Sign in"}</button>`;$("#go").onclick=async()=>{let email=$("#email").value.trim(),password=$("#password").value,r=mode==="up"?await db.auth.signUp({email,password,options:{data:{full_name:$("#fullName").value,phone:$("#phone").value}}}):await db.auth.signInWithPassword({email,password});if(r.error)return toast(r.error.message);if(mode==="up"&&!r.data.session)return show("Confirm email","Account created. Confirm your email, then sign in.");session=r.data.session;await profileLoad();close();toast("Welcome to ShopLink")}}$("#signinTab").onclick=()=>{mode="in";draw()};$("#signupTab").onclick=()=>{mode="up";draw()};draw()}
+function checkout(){if(!session)return auth();if(!navigator.onLine)return toast("Internet is required to send orders");show("Delivery details",`<label class="field">Full name<input id="custName" value="${esc(profile?.full_name||"")}"></label><label class="field">Phone<input id="custPhone" value="${esc(profile?.phone||"")}"></label><label class="field">Delivery address<input id="address"></label><label class="field">Notes<textarea id="notes"></textarea></label><button class="full" id="send">Place order</button><p class="muted">Mobile Money is not enabled yet. Payment is arranged directly with the shop.</p>`);$("#send").onclick=async()=>{let name=$("#custName").value.trim(),phone=$("#custPhone").value.trim();if(!name||!phone)return toast("Name and phone are required");let groups={};cart.forEach(i=>{let p=products.find(x=>x.id===i.id);if(p)(groups[p.shop_id]??=[]).push({product_id:p.id,quantity:i.qty})});for(let [sid,items] of Object.entries(groups)){let r=await db.rpc("shoplink_place_order",{p_shop_id:sid,p_customer_name:name,p_customer_phone:phone,p_delivery_address:$("#address").value,p_notes:$("#notes").value,p_currency:currency,p_items:items});if(r.error)return toast(r.error.message)}cart=[];saveCart();show("Order placed","<p>Your order has been sent to the shop. Check My orders for status updates.</p>")}}
+function cartView(){let a=cart.map(i=>({i,p:products.find(p=>p.id===i.id)})).filter(x=>x.p);if(!a.length)return show("Your cart","<p>Your cart is empty.</p>");let total=a.reduce((n,x)=>n+(currency==="LRD"?x.p.price_lrd:x.p.price_usd)*x.i.qty,0);show("Your cart",a.map(x=>`<div class="cartline"><b>${esc(x.p.name)} × ${x.i.qty}</b><small>${esc(shop(x.p.shop_id).name)}</small></div>`).join("")+`<div class="total">Total <b>${money(total,currency)}</b></div><button class="full" id="checkout">Continue to checkout</button>`);$("#checkout").onclick=checkout}
+async function orderHistory(){if(!session)return auth();let r=await db.from("orders").select("id,shop_id,total,currency,status,created_at").eq("customer_id",session.user.id).order("created_at",{ascending:false});if(r.error)return toast(r.error.message);show("My orders",r.data.length?r.data.map(o=>`<div class="order"><b>${esc(shop(o.shop_id).name)}</b><small>${money(o.total,o.currency)} · ${esc(o.status)} · ${new Date(o.created_at).toLocaleString()}</small></div>`).join(""):"<p>No orders yet.</p>")}
+async function applySeller(){if(!session)return auth();show("Seller application",`<label class="field">Your name<input id="an" value="${esc(profile?.full_name||"")}"></label><label class="field">Shop name<input id="as"></label><label class="field">Category<input id="ac"></label><label class="field">Location<input id="al"></label><label class="field">Phone<input id="ap" value="${esc(profile?.phone||"")}"></label><label class="field">Message<textarea id="am"></textarea></label><button class="full" id="submit">Submit application</button><p class="muted">Administrator approval is required before seller tools are enabled.</p>`);$("#submit").onclick=async()=>{let row={user_id:session.user.id,applicant_name:$("#an").value.trim(),shop_name:$("#as").value.trim(),shop_category:$("#ac").value.trim(),shop_location:$("#al").value.trim(),phone:$("#ap").value.trim(),message:$("#am").value.trim()||null};if(Object.values(row).slice(1,6).some(x=>!x))return toast("Complete required fields");let r=await db.from("owner_applications").insert(row);if(r.error)return toast(r.error.message);show("Application submitted","Thank you. Your seller application is awaiting review.")}}
+async function seller(){if(!session)return auth();if(profile?.role!=="shop_owner"){let r=await db.from("owner_applications").select("shop_name,status").eq("user_id",session.user.id);show("Seller centre",`<p>Your account needs administrator approval for seller access.</p>${(r.data||[]).map(x=>`<div class="order">${esc(x.shop_name)} — ${esc(x.status)}</div>`).join("")}<button class="full" id="applyNow">Apply as seller</button>`);$("#applyNow").onclick=applySeller;return}let r=await db.from("shops").select("*").eq("owner_id",session.user.id);show("Seller dashboard",(r.data||[]).map(s=>`<div class="order"><b>${esc(s.name)}</b><small>${esc(s.location)}</small><button data-manage="${s.id}">Manage products</button></div>`).join("")+`<button class="full" id="newShop">Create shop</button>`);$("#newShop").onclick=createShop;$("#sheet").querySelectorAll("[data-manage]").forEach(b=>b.onclick=()=>manageShop(b.dataset.manage))}
+function createShop(){show("Create shop",`<label class="field">Name<input id="sn"></label><label class="field">Category<input id="sc"></label><label class="field">Location<input id="sl"></label><label class="field">Description<textarea id="sd"></textarea></label><button class="full" id="save">Create shop</button>`);$("#save").onclick=async()=>{let r=await db.from("shops").insert({owner_id:session.user.id,name:$("#sn").value,category:$("#sc").value,location:$("#sl").value,description:$("#sd").value});if(r.error)return toast(r.error.message);await refresh();seller()}}
+async function manageShop(id){let r=await db.from("products").select("*").eq("shop_id",id);show("Products",(r.data||[]).map(p=>`<div class="order">${esc(p.name)} · ${money(p.price_lrd,"LRD")}</div>`).join("")+`<button class="full" id="add">Add product</button>`);$("#add").onclick=()=>addProduct(id)}
+function addProduct(id){show("Add product",`<label class="field">Name<input id="pn"></label><label class="field">Category<input id="pc"></label><label class="field">Description<textarea id="pd"></textarea></label><label class="field">Emoji<input id="pe" value="📦"></label><label class="field">LRD price<input id="pl" type="number"></label><label class="field">USD price<input id="pu" type="number" step=".01"></label><button class="full" id="publish">Publish</button>`);$("#publish").onclick=async()=>{let r=await db.from("products").insert({shop_id:id,name:$("#pn").value,category:$("#pc").value,description:$("#pd").value,emoji:$("#pe").value,price_lrd:Number($("#pl").value),price_usd:Number($("#pu").value),is_available:true});if(r.error)return toast(r.error.message);await refresh();manageShop(id)}}
+$("#currency").onclick=()=>{currency=currency==="LRD"?"USD":"LRD";localStorage.slcurrency=currency;$("#currency").textContent=currency;drawProducts()};$("#account").onclick=()=>{if(!session){auth();return}show("Account",`<p>${esc(profile?.full_name||session.user.email)}</p><button class="full" id="logout">Sign out</button>`);$("#logout").onclick=async()=>{await db.auth.signOut();session=null;profile=null;close();$("#account").textContent="Sign in"}};$("#search").oninput=e=>{query=e.target.value.toLowerCase();shopFilter=null;drawProducts()};$("#clear").onclick=()=>{$("#search").value="";query="";drawProducts()};$("#categories").querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{category=b.dataset.cat;shopFilter=null;$("#categories").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));drawProducts()});$("#apply").onclick=applySeller;$("#close").onclick=close;$("#overlay").onclick=e=>{if(e.target.id==="overlay")close()};document.querySelectorAll("nav [data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.tab==="cart")cartView();if(b.dataset.tab==="orders")orderHistory();if(b.dataset.tab==="seller")seller();if(b.dataset.tab==="home"){shopFilter=null;render()}});
+async function start(){saveCart();$("#currency").textContent=currency;if(!window.supabase){toast("Supabase library did not load");return}db=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);let r=await db.auth.getSession();session=r.data.session;await profileLoad();await refresh();$("#account").textContent=session?(profile?.full_name?.split(" ")[0]||"Account"):"Sign in";db.auth.onAuthStateChange(async(_e,s)=>{session=s;await profileLoad()});if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{})}
+$("#network").textContent=navigator.onLine?"Internet connected":"Offline";window.addEventListener("online",()=>{ $("#network").textContent="Internet connected";refresh()});window.addEventListener("offline",()=>$("#network").textContent="Offline — saved catalogue");start();

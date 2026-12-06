@@ -1,79 +1,12 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#14532d">
-  <meta name="description" content="ShopLink Liberia - browse local shops and shop offline.">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css">
-  <title>ShopLink Liberia</title>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand"><div class="brand-mark">S</div><div><strong>ShopLink</strong><small>LIBERIA</small></div></div>
-    <button class="currency" id="currencyBtn" aria-label="Change currency">LRD ▾</button>
-  </header>
-
-  <main>
-    <section class="hero">
-      <div class="hero-copy">
-        <span class="eyebrow">YOUR LOCAL MARKETPLACE</span>
-        <h1>Shop more.<br><em>Stay connected.</em></h1>
-        <p>Discover products from shops around Liberia. Your saved catalogue and cart work offline.</p>
-      </div>
-      <div class="hero-art" aria-hidden="true"><span>🛍️</span><b>LOCAL<br>FINDS</b></div>
-    </section>
-
-    <div class="status-line"><span class="status-dot"></span><span id="networkStatus">Checking connection…</span><span class="offline-note">Offline-ready</span></div>
-
-    <section class="search-wrap">
-      <label class="searchbox"><span>⌕</span><input id="searchInput" type="search" placeholder="Search products or shops…" autocomplete="off"><button id="clearSearch" aria-label="Clear search">×</button></label>
-    </section>
-
-    <section class="section">
-      <div class="section-heading"><div><span class="eyebrow">BROWSE</span><h2>Shop by category</h2></div></div>
-      <div class="categories" id="categories">
-        <button class="category active" data-category="All"><span>✦</span>All</button>
-        <button class="category" data-category="Groceries"><span>🥬</span>Groceries</button>
-        <button class="category" data-category="Fashion"><span>👕</span>Fashion</button>
-        <button class="category" data-category="Electronics"><span>🎧</span>Electronics</button>
-        <button class="category" data-category="Home"><span>🏠</span>Home</button>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-heading"><div><span class="eyebrow">DISCOVER</span><h2>Popular shops</h2></div><button class="text-button" id="showAllShops">View all</button></div>
-      <div class="shop-row" id="shopList"></div>
-    </section>
-
-    <section class="section products-section">
-      <div class="section-heading"><div><span class="eyebrow">PICKED FOR YOU</span><h2 id="productHeading">Popular products</h2></div><span class="count" id="productCount"></span></div>
-      <div class="product-grid" id="productGrid"></div>
-      <p class="empty hidden" id="emptyState">No products found. Try another search.</p>
-    </section>
-
-    <section class="owner-panel">
-      <div><span class="eyebrow">FOR LOCAL BUSINESSES</span><h2>Own a shop?</h2><p>Add a product to this device's local catalogue. It will be saved on this phone.</p></div>
-      <button class="primary-btn" id="openOwner">Manage products <span>＋</span></button>
-    </section>
-  </main>
-
-  <nav class="bottom-nav">
-    <button class="nav-item active" data-tab="home"><span>⌂</span>Home</button>
-    <button class="nav-item" data-tab="shops"><span>▦</span>Shops</button>
-    <button class="nav-item cart-nav" data-tab="cart"><span>🛒</span>Cart <b id="cartBadge">0</b></button>
-    <button class="nav-item" data-tab="owner"><span>♙</span>My shop</button>
-  </nav>
-
-  <div class="overlay hidden" id="overlay">
-    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-      <div class="sheet-head"><h2 id="sheetTitle">Your cart</h2><button class="close-btn" id="closeSheet" aria-label="Close">×</button></div>
-      <div id="sheetContent"></div>
-    </section>
-  </div>
-
-  <div class="toast" id="toast" role="status"></div>
-  <script src="app.js"></script>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#14532d"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><title>ShopLink Liberia</title></head><body>
+<header><div class="brand"><b>S</b><span>ShopLink<small>LIBERIA</small></span></div><div><button id="currency">LRD</button> <button id="account" class="primary">Sign in</button></div></header>
+<main><section class="hero"><div><small>YOUR LIBERIAN MARKETPLACE</small><h1>Shop local.<br><em>Grow together.</em></h1><p>Discover products from local shops and place orders with sellers.</p></div><span class="heroicon">🛍️</span></section>
+<p class="status"><i id="dot"></i><span id="network">Connecting…</span><b>Offline catalogue</b></p>
+<label class="search">⌕ <input id="search" placeholder="Search products or shops"><button id="clear">×</button></label>
+<section><h2>Categories</h2><div class="chips" id="categories"><button class="active" data-cat="All">All</button><button data-cat="Groceries">🥬 Groceries</button><button data-cat="Fashion">👕 Fashion</button><button data-cat="Electronics">🎧 Electronics</button><button data-cat="Home">🏠 Home</button><button data-cat="Other">Other</button></div></section>
+<section><h2>Local shops</h2><div id="shops" class="shops">Loading…</div></section>
+<section><div class="heading"><h2 id="productTitle">Popular products</h2><small id="count"></small></div><div id="products" class="products"></div><p id="empty" class="hidden">No products found.</p></section>
+<section class="seller"><div><small>FOR LIBERIAN BUSINESSES</small><h2>Have a shop?</h2><p>Apply to bring your business onto ShopLink.</p></div><button id="apply" class="primary">Apply as a seller</button></section></main>
+<nav><button data-tab="home" class="active">⌂<small>Home</small></button><button data-tab="orders">▤<small>Orders</small></button><button data-tab="cart">🛒<small>Cart <b id="badge">0</b></small></button><button data-tab="seller">♙<small>Seller</small></button></nav>
+<div id="overlay" class="overlay hidden"><div class="sheet"><div class="sheethead"><h2 id="sheetTitle">ShopLink</h2><button id="close">×</button></div><div id="sheet"></div></div></div><div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script></body></html>
