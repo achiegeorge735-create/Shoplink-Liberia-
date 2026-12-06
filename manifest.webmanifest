@@ -1,0 +1,11 @@
+{
+  "name": "ShopLink Liberia",
+  "short_name": "ShopLink",
+  "description": "Browse local shops and save your shopping cart offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f9f7",
+  "theme_color": "#14532d",
+  "icons": []
+}
