@@ -206,3 +206,151 @@ async function cancelCustomerOrder(id){
   orderHistory();
 }
 
+// SHOPLINK PRODUCT PHOTO UPLOAD AND DISPLAY
+
+async function refresh(){
+  if(!navigator.onLine){
+    try {
+      ({shops=[],products=[]}=JSON.parse(localStorage.slcache||"{}"));
+    } catch(e){}
+    render();
+    return;
+  }
+
+  const [s,p] = await Promise.all([
+    db.from("shops").select("id,name,category,location,is_active").eq("is_active",true),
+    db.from("products").select("id,shop_id,name,category,emoji,image_url,price_lrd,price_usd,is_available").eq("is_available",true)
+  ]);
+
+  if(s.error) return toast(s.error.message);
+  if(p.error) return toast(p.error.message);
+
+  shops=s.data||[];
+  products=p.data||[];
+  localStorage.slcache=JSON.stringify({shops,products});
+  render();
+}
+
+function drawProducts(){
+  let a=products.filter(p=>
+    (category==="All"||p.category===category) &&
+    (!shopFilter||p.shop_id===shopFilter)
+  );
+
+  if(query) a=a.filter(p=>
+    (p.name+" "+p.category+" "+shop(p.shop_id).name)
+      .toLowerCase().includes(query)
+  );
+
+  $("#productTitle").textContent=shopFilter?shop(shopFilter).name:
+    (category==="All"?"Popular products":category);
+  $("#count").textContent=a.length+" items";
+
+  $("#products").innerHTML=a.map(p=>`
+    <article class="product">
+      <div class="art">
+        ${p.image_url
+          ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover">`
+          : esc(p.emoji||"📦")}
+        <small>${esc(p.category)}</small>
+      </div>
+      <div class="pinfo">
+        <small>${esc(shop(p.shop_id).name)}</small>
+        <h3>${esc(p.name)}</h3>
+        <div class="pfoot">
+          <b>${money(currency==="LRD"?p.price_lrd:p.price_usd,currency)}</b>
+          <button data-add="${p.id}">+</button>
+        </div>
+      </div>
+    </article>
+  `).join("");
+
+  $("#empty").classList.toggle("hidden",a.length>0);
+
+  $("#products").querySelectorAll("[data-add]").forEach(b=>{
+    b.onclick=()=>{
+      let x=cart.find(i=>i.id===b.dataset.add);
+      x?x.qty++:cart.push({id:b.dataset.add,qty:1});
+      saveCart();
+      toast("Added to cart");
+    };
+  });
+}
+
+function addProduct(id){
+  show("Add product",`
+    <label class="field">Product name
+      <input id="pn">
+    </label>
+    <label class="field">Category
+      <input id="pc">
+    </label>
+    <label class="field">Description
+      <textarea id="pd"></textarea>
+    </label>
+    <label class="field">Product photo
+      <input id="productPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+    </label>
+    <small>Choose a photo from your phone. Maximum 5 MB.</small>
+    <label class="field">Price in LRD
+      <input id="pl" type="number">
+    </label>
+    <label class="field">Price in USD
+      <input id="pu" type="number" step=".01">
+    </label>
+    <button class="full" id="publish">Publish product</button>
+  `);
+
+  $("#publish").onclick=async()=>{
+    const name=$("#pn").value.trim();
+    const cat=$("#pc").value.trim();
+    const photo=$("#productPhoto").files[0];
+
+    if(!name||!cat) return toast("Enter product name and category");
+    if(photo&&photo.size>5*1024*1024)
+      return toast("Photo must be 5 MB or smaller");
+
+    let image_url=null;
+
+    if(photo){
+      const ext=photo.type==="image/png"?"png":
+        photo.type==="image/webp"?"webp":"jpg";
+
+      const path=id+"/"+Date.now()+"."+ext;
+
+      const upload=await db.storage
+        .from("product-images")
+        .upload(path,photo,{
+          cacheControl:"3600",
+          contentType:photo.type,
+          upsert:false
+        });
+
+      if(upload.error)
+        return toast("Photo upload failed: "+upload.error.message);
+
+      image_url=db.storage
+        .from("product-images")
+        .getPublicUrl(path).data.publicUrl;
+    }
+
+    const r=await db.from("products").insert({
+      shop_id:id,
+      name:name,
+      category:cat,
+      description:$("#pd").value,
+      emoji:"📦",
+      image_url:image_url,
+      price_lrd:Number($("#pl").value||0),
+      price_usd:Number($("#pu").value||0),
+      is_available:true
+    });
+
+    if(r.error) return toast(r.error.message);
+
+    await refresh();
+    manageShop(id);
+    toast("Product published successfully");
+  };
+}
+
