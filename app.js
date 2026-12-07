@@ -82,3 +82,127 @@ $("#account").addEventListener("click",()=>{
     }
   },100);
 });
+
+// Open a shop from Available Shops
+async function openShop(id){
+  let r = await db.from("shops").select("*").eq("id",id).single();
+  if(r.error) return toast(r.error.message);
+
+  let s = r.data;
+  let own = !!session &&
+    ["admin","shop_owner"].includes(profile?.role) &&
+    s.owner_id === session.user.id;
+
+  let p = await db.from("products").select("*").eq("shop_id",id);
+
+  if(p.error) return toast(p.error.message);
+
+  show(s.name, `
+    <p>${esc(s.category)} · ${esc(s.location)}</p>
+    <p>${esc(s.description || "")}</p>
+    ${own ? '<button class="full" id="shopAddProduct">Add Product</button>' : ""}
+    ${(p.data || []).length ? p.data.map(x => `
+      <div class="order">
+        <b>${esc(x.name)}</b>
+        <small>${money(x.price_lrd,"LRD")} · ${money(x.price_usd,"USD")}</small>
+      </div>`).join("") : "<p>No products listed yet.</p>"}
+  `);
+
+  if(own){
+    $("#shopAddProduct").onclick = () => addProduct(id);
+  }
+}
+
+// Show the Add Product option when the owner opens their shop
+function render(){
+  $("#shops").innerHTML = shops.length
+    ? shops.map(s => `
+      <button class="shop" data-shop="${s.id}">
+        🏪 <span><b>${esc(s.name)}</b>
+        <small>${esc(s.location)} · ${esc(s.category)}</small></span>
+      </button>`).join("")
+    : "<p>No active shops yet.</p>";
+
+  $("#shops").querySelectorAll("[data-shop]").forEach(b => {
+    b.onclick = () => openShop(b.dataset.shop);
+  });
+
+  drawProducts();
+  saveCart();
+}
+
+// Allow administrators who own shops to manage them
+async function seller(){
+  if(!session) return auth();
+
+  if(!["admin","shop_owner"].includes(profile?.role)){
+    return applySeller();
+  }
+
+  let r = await db.from("shops").select("*")
+    .eq("owner_id",session.user.id);
+
+  if(r.error) return toast(r.error.message);
+
+  show("My Shops",
+    (r.data || []).map(s => `
+      <div class="order">
+        <b>${esc(s.name)}</b>
+        <small>${esc(s.location)}</small>
+        <button data-manage="${s.id}">Manage products</button>
+      </div>`).join("")
+    + '<button class="full" id="newShop">Create shop</button>'
+  );
+
+  $("#newShop").onclick = createShop;
+
+  $("#sheet").querySelectorAll("[data-manage]").forEach(b => {
+    b.onclick = () => manageShop(b.dataset.manage);
+  });
+}
+
+// Customer order history with item details and cancellation
+async function orderHistory(){
+  if(!session) return auth();
+
+  let r = await db.from("orders")
+    .select("id,shop_id,total,currency,status,created_at,order_items(product_name,quantity,line_total)")
+    .eq("customer_id",session.user.id)
+    .order("created_at",{ascending:false});
+
+  if(r.error) return toast(r.error.message);
+
+  show("My Orders", (r.data || []).length
+    ? r.data.map(o => `
+      <div class="order">
+        <b>${esc(shop(o.shop_id).name)}</b>
+        <small>${money(o.total,o.currency)} · ${esc(o.status)}</small>
+        <small>${new Date(o.created_at).toLocaleString()}</small>
+        ${(o.order_items || []).map(i => `
+          <p>${esc(i.product_name)} × ${i.quantity} — ${money(i.line_total,o.currency)}</p>
+        `).join("")}
+        ${o.status === "Pending"
+          ? `<button data-cancel="${o.id}">Cancel Order</button>`
+          : ""}
+      </div>`).join("")
+    : "<p>No orders yet.</p>"
+  );
+
+  $("#sheet").querySelectorAll("[data-cancel]").forEach(b => {
+    b.onclick = () => cancelCustomerOrder(b.dataset.cancel);
+  });
+}
+
+async function cancelCustomerOrder(id){
+  if(!confirm("Cancel this pending order?")) return;
+
+  let r = await db.rpc("shoplink_cancel_order",{
+    p_order_id:id
+  });
+
+  if(r.error) return toast(r.error.message);
+
+  toast("Order cancelled");
+  orderHistory();
+}
+
