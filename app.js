@@ -11,7 +11,80 @@ function drawProducts(){let a=products.filter(p=>(category==="All"||p.category==
 async function refresh(){if(!navigator.onLine){try{({shops=[],products=[]}=JSON.parse(localStorage.slcache||"{}"))}catch{}render();return}let [s,p]=await Promise.all([db.from("shops").select("id,name,category,location,is_active").eq("is_active",true),db.from("products").select("id,shop_id,name,category,emoji,price_lrd,price_usd,is_available").eq("is_available",true)]);if(!s.error)shops=s.data||[];if(!p.error)products=p.data||[];localStorage.slcache=JSON.stringify({shops,products});render()}
 async function profileLoad(){profile=null;if(session){let r=await db.from("profiles").select("*").eq("id",session.user.id).maybeSingle();profile=r.data}$("#account").textContent=session?(profile?.full_name?.split(" ")[0]||"Account"):"Sign in"}
 function auth(){show("ShopLink account",`<div class="tabs"><button id="signinTab">Sign in</button><button id="signupTab">Create account</button></div><div id="authFields"></div>`);let mode="in";function draw(){$("#authFields").innerHTML=(mode==="up"?`<label class="field">Full name<input id="fullName"></label><label class="field">Phone<input id="phone"></label>`:"")+`<label class="field">Email<input id="email" type="email"></label><label class="field">Password<input id="password" type="password"></label><button class="full" id="go">${mode==="up"?"Create account":"Sign in"}</button>`;$("#go").onclick=async()=>{let email=$("#email").value.trim(),password=$("#password").value,r=mode==="up"?await db.auth.signUp({email,password,options:{data:{full_name:$("#fullName").value,phone:$("#phone").value}}}):await db.auth.signInWithPassword({email,password});if(r.error)return toast(r.error.message);if(mode==="up"&&!r.data.session)return show("Confirm email","Account created. Confirm your email, then sign in.");session=r.data.session;await profileLoad();close();toast("Welcome to ShopLink")}}$("#signinTab").onclick=()=>{mode="in";draw()};$("#signupTab").onclick=()=>{mode="up";draw()};draw()}
-function checkout(){if(!session)return auth();if(!navigator.onLine)return toast("Internet is required to send orders");show("Delivery details",`<label class="field">Full name<input id="custName" value="${esc(profile?.full_name||"")}"></label><label class="field">Phone<input id="custPhone" value="${esc(profile?.phone||"")}"></label><label class="field">Delivery address<input id="address"></label><label class="field">Notes<textarea id="notes"></textarea></label><button class="full" id="send">Place order</button><p class="muted">Mobile Money is not enabled yet. Payment is arranged directly with the shop.</p>`);$("#send").onclick=async()=>{let name=$("#custName").value.trim(),phone=$("#custPhone").value.trim();if(!name||!phone)return toast("Name and phone are required");let groups={};cart.forEach(i=>{let p=products.find(x=>x.id===i.id);if(p)(groups[p.shop_id]??=[]).push({product_id:p.id,quantity:i.qty})});for(let [sid,items] of Object.entries(groups)){let r=await db.rpc("shoplink_place_order",{p_shop_id:sid,p_customer_name:name,p_customer_phone:phone,p_delivery_address:$("#address").value,p_notes:$("#notes").value,p_currency:currency,p_items:items});if(r.error)return toast(r.error.message)}cart=[];saveCart();show("Order placed","<p>Your order has been sent to the shop. Check My orders for status updates.</p>")}}
+
+function checkout(){
+if(!session)return auth();
+if(!navigator.onLine)return toast("Internet is required to send orders");
+
+show("Delivery details",`
+<label class="field">Full name<input id="custName" value="${esc(profile?.full_name||"")}"></label>
+<label class="field">Phone<input id="custPhone" value="${esc(profile?.phone||"")}"></label>
+<label class="field">Delivery address<input id="address"></label>
+
+<label class="field">Payment method
+<select id="paymentMethod">
+<option value="">Choose payment method</option>
+<option value="Orange Money">Orange Money</option>
+<option value="Lonestar MTN Mobile Money">Lonestar MTN Mobile Money</option>
+<option value="Cash on Delivery">Cash on Delivery</option>
+</select>
+</label>
+
+<div id="paymentInfo" class="muted"></div>
+<label class="field">Transaction ID (Mobile Money only)<input id="paymentReference" placeholder="Enter transaction ID"></label>
+<label class="field">Notes<textarea id="notes"></textarea></label>
+<button class="full" id="send">Place order</button>
+<p class="muted">Mobile Money payments are subject to manual verification.</p>
+`);
+
+$("#paymentMethod").onchange=()=>{
+let method=$("#paymentMethod").value;
+let info="";
+if(method==="Orange Money")info="Send payment to Orange Money: 0770036404";
+if(method==="Lonestar MTN Mobile Money")info="Send payment to Lonestar MTN: 0888956350";
+if(method==="Cash on Delivery")info="Pay when your order is delivered.";
+$("#paymentInfo").textContent=info;
+};
+
+$("#send").onclick=async()=>{
+let name=$("#custName").value.trim();
+let phone=$("#custPhone").value.trim();
+let method=$("#paymentMethod").value;
+let reference=$("#paymentReference").value.trim();
+
+if(!name||!phone)return toast("Name and phone are required");
+if(!method)return toast("Please choose a payment method");
+if(method!=="Cash on Delivery"&&!reference)return toast("Enter your transaction ID");
+
+let paymentNote="\nPayment method: "+method;
+if(reference)paymentNote+="\nTransaction ID: "+reference;
+paymentNote+="\nPayment status: Pending manual verification";
+
+let groups={};
+cart.forEach(i=>{
+let p=products.find(x=>x.id===i.id);
+if(p)(groups[p.shop_id]??=[]).push({product_id:p.id,quantity:i.qty});
+});
+
+for(let [sid,items] of Object.entries(groups)){
+let r=await db.rpc("shoplink_place_order",{
+p_shop_id:sid,
+p_customer_name:name,
+p_customer_phone:phone,
+p_delivery_address:$("#address").value,
+p_notes:$("#notes").value+paymentNote,
+p_currency:currency,
+p_items:items
+});
+if(r.error)return toast(r.error.message);
+}
+
+cart=[];
+saveCart();
+show("Order placed","<p>Your order has been sent to the shop. Mobile Money payments still need manual verification.</p>");
+};
+}
+if(!session)return auth();if(!navigator.onLine)return toast("Internet is required to send orders");show("Delivery details",`<label class="field">Full name<input id="custName" value="${esc(profile?.full_name||"")}"></label><label class="field">Phone<input id="custPhone" value="${esc(profile?.phone||"")}"></label><label class="field">Delivery address<input id="address"></label><label class="field">Notes<textarea id="notes"></textarea></label><button class="full" id="send">Place order</button><p class="muted">Mobile Money is not enabled yet. Payment is arranged directly with the shop.</p>`);$("#send").onclick=async()=>{let name=$("#custName").value.trim(),phone=$("#custPhone").value.trim();if(!name||!phone)return toast("Name and phone are required");let groups={};cart.forEach(i=>{let p=products.find(x=>x.id===i.id);if(p)(groups[p.shop_id]??=[]).push({product_id:p.id,quantity:i.qty})});for(let [sid,items] of Object.entries(groups)){let r=await db.rpc("shoplink_place_order",{p_shop_id:sid,p_customer_name:name,p_customer_phone:phone,p_delivery_address:$("#address").value,p_notes:$("#notes").value,p_currency:currency,p_items:items});if(r.error)return toast(r.error.message)}cart=[];saveCart();show("Order placed","<p>Your order has been sent to the shop. Check My orders for status updates.</p>")}}
 function cartView(){let a=cart.map(i=>({i,p:products.find(p=>p.id===i.id)})).filter(x=>x.p);if(!a.length)return show("Your cart","<p>Your cart is empty.</p>");let total=a.reduce((n,x)=>n+(currency==="LRD"?x.p.price_lrd:x.p.price_usd)*x.i.qty,0);show("Your cart",a.map(x=>`<div class="cartline"><b>${esc(x.p.name)} × ${x.i.qty}</b><small>${esc(shop(x.p.shop_id).name)}</small></div>`).join("")+`<div class="total">Total <b>${money(total,currency)}</b></div><button class="full" id="checkout">Continue to checkout</button>`);$("#checkout").onclick=checkout}
 async function orderHistory(){if(!session)return auth();let r=await db.from("orders").select("id,shop_id,total,currency,status,created_at").eq("customer_id",session.user.id).order("created_at",{ascending:false});if(r.error)return toast(r.error.message);show("My orders",r.data.length?r.data.map(o=>`<div class="order"><b>${esc(shop(o.shop_id).name)}</b><small>${money(o.total,o.currency)} · ${esc(o.status)} · ${new Date(o.created_at).toLocaleString()}</small></div>`).join(""):"<p>No orders yet.</p>")}
 async function applySeller(){if(!session)return auth();show("Seller application",`<label class="field">Your name<input id="an" value="${esc(profile?.full_name||"")}"></label><label class="field">Shop name<input id="as"></label><label class="field">Category<input id="ac"></label><label class="field">Location<input id="al"></label><label class="field">Phone<input id="ap" value="${esc(profile?.phone||"")}"></label><label class="field">Message<textarea id="am"></textarea></label><button class="full" id="submit">Submit application</button><p class="muted">Administrator approval is required before seller tools are enabled.</p>`);$("#submit").onclick=async()=>{let row={user_id:session.user.id,applicant_name:$("#an").value.trim(),shop_name:$("#as").value.trim(),shop_category:$("#ac").value.trim(),shop_location:$("#al").value.trim(),phone:$("#ap").value.trim(),message:$("#am").value.trim()||null};if(Object.values(row).slice(1,6).some(x=>!x))return toast("Complete required fields");let r=await db.from("owner_applications").insert(row);if(r.error)return toast(r.error.message);show("Application submitted","Thank you. Your seller application is awaiting review.")}}
