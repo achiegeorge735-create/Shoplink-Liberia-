@@ -354,3 +354,122 @@ function addProduct(id){
   };
 }
 
+// SHOP OWNER ORDER DASHBOARD
+
+async function sellerOrders(shopId){
+  if(!session) return auth();
+
+  const shopResult = await db.from("shops")
+    .select("id,name")
+    .eq("id",shopId)
+    .eq("owner_id",session.user.id)
+    .maybeSingle();
+
+  if(shopResult.error) return toast(shopResult.error.message);
+  if(!shopResult.data) return toast("You are not authorized to view these orders.");
+
+  const r = await db.from("orders")
+    .select("id,customer_name,customer_phone,delivery_address,notes,total,currency,status,created_at,order_items(product_name,quantity,unit_price,line_total)")
+    .eq("shop_id",shopId)
+    .order("created_at",{ascending:false});
+
+  if(r.error) return toast(r.error.message);
+
+  const rows = r.data || [];
+
+  show(shopResult.data.name + " Orders", rows.length
+    ? rows.map(o => `
+      <div class="order">
+        <b>Order #${esc(o.id.slice(0,8))}</b>
+        <small>${new Date(o.created_at).toLocaleString()}</small>
+        <p><b>Customer:</b> ${esc(o.customer_name)}</p>
+        <p><b>Phone:</b> ${esc(o.customer_phone)}</p>
+        <p><b>Delivery:</b> ${esc(o.delivery_address || "Not provided")}</p>
+        ${o.notes ? `<p><b>Notes:</b> ${esc(o.notes)}</p>` : ""}
+        <hr>
+        ${(o.order_items || []).map(i => `
+          <p>${esc(i.product_name)} × ${i.quantity} — ${money(i.line_total,o.currency)}</p>
+        `).join("")}
+        <p><b>Total: ${money(o.total,o.currency)}</b></p>
+        <p><b>Status: ${esc(o.status)}</b></p>
+        ${o.status === "Pending" ? `
+          <button data-order="${o.id}" data-status="Accepted">Accept Order</button>
+          <button data-order="${o.id}" data-status="Cancelled">Reject Order</button>
+        ` : ""}
+        ${o.status === "Accepted" ? `
+          <button data-order="${o.id}" data-status="Preparing">Start Preparing</button>
+        ` : ""}
+        ${o.status === "Preparing" ? `
+          <button data-order="${o.id}" data-status="Ready">Mark Ready</button>
+        ` : ""}
+        ${o.status === "Ready" ? `
+          <button data-order="${o.id}" data-status="Completed">Complete Order</button>
+        ` : ""}
+      </div>
+    `).join("")
+    : "<p>No orders received yet.</p>"
+  );
+
+  document.querySelectorAll("[data-order]").forEach(b => {
+    b.onclick = () => updateSellerOrderStatus(
+      b.dataset.order,
+      b.dataset.status,
+      shopId
+    );
+  });
+}
+
+async function updateSellerOrderStatus(orderId,status,shopId){
+  if(!confirm("Change order status to " + status + "?")) return;
+
+  const r = await db.rpc("shoplink_update_order_status",{
+    p_order_id:orderId,
+    p_status:status
+  });
+
+  if(r.error) return toast(r.error.message);
+
+  toast("Order status updated");
+  sellerOrders(shopId);
+}
+
+// UPDATED SELLER DASHBOARD
+
+async function seller(){
+  if(!session) return auth();
+
+  if(!["admin","shop_owner"].includes(profile?.role)){
+    return applySeller();
+  }
+
+  const r = await db.from("shops")
+    .select("*")
+    .eq("owner_id",session.user.id);
+
+  if(r.error) return toast(r.error.message);
+
+  const rows = r.data || [];
+
+  show("My Shops",
+    (rows.length ? rows.map(s => `
+      <div class="order">
+        <b>${esc(s.name)}</b>
+        <small>${esc(s.location)}</small>
+        <button data-manage="${s.id}">Manage Products</button>
+        <button data-orders="${s.id}">View Orders</button>
+      </div>
+    `).join("") : "<p>You have not created a shop yet.</p>")
+    + '<button class="full" id="newShop">Create Shop</button>'
+  );
+
+  $("#newShop").onclick = createShop;
+
+  document.querySelectorAll("[data-manage]").forEach(b => {
+    b.onclick = () => manageShop(b.dataset.manage);
+  });
+
+  document.querySelectorAll("[data-orders]").forEach(b => {
+    b.onclick = () => sellerOrders(b.dataset.orders);
+  });
+    }
+
