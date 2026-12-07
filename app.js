@@ -21,4 +21,64 @@ async function manageShop(id){let r=await db.from("products").select("*").eq("sh
 function addProduct(id){show("Add product",`<label class="field">Name<input id="pn"></label><label class="field">Category<input id="pc"></label><label class="field">Description<textarea id="pd"></textarea></label><label class="field">Emoji<input id="pe" value="📦"></label><label class="field">LRD price<input id="pl" type="number"></label><label class="field">USD price<input id="pu" type="number" step=".01"></label><button class="full" id="publish">Publish</button>`);$("#publish").onclick=async()=>{let r=await db.from("products").insert({shop_id:id,name:$("#pn").value,category:$("#pc").value,description:$("#pd").value,emoji:$("#pe").value,price_lrd:Number($("#pl").value),price_usd:Number($("#pu").value),is_available:true});if(r.error)return toast(r.error.message);await refresh();manageShop(id)}}
 $("#currency").onclick=()=>{currency=currency==="LRD"?"USD":"LRD";localStorage.slcurrency=currency;$("#currency").textContent=currency;drawProducts()};$("#account").onclick=()=>{if(!session){auth();return}show("Account",`<p>${esc(profile?.full_name||session.user.email)}</p><button class="full" id="logout">Sign out</button>`);$("#logout").onclick=async()=>{await db.auth.signOut();session=null;profile=null;close();$("#account").textContent="Sign in"}};$("#search").oninput=e=>{query=e.target.value.toLowerCase();shopFilter=null;drawProducts()};$("#clear").onclick=()=>{$("#search").value="";query="";drawProducts()};$("#categories").querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{category=b.dataset.cat;shopFilter=null;$("#categories").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));drawProducts()});$("#apply").onclick=applySeller;$("#close").onclick=close;$("#overlay").onclick=e=>{if(e.target.id==="overlay")close()};document.querySelectorAll("nav [data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.tab==="cart")cartView();if(b.dataset.tab==="orders")orderHistory();if(b.dataset.tab==="seller")seller();if(b.dataset.tab==="home"){shopFilter=null;render()}});
 async function start(){saveCart();$("#currency").textContent=currency;if(!window.supabase){toast("Supabase library did not load");return}db=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);let r=await db.auth.getSession();session=r.data.session;await profileLoad();await refresh();$("#account").textContent=session?(profile?.full_name?.split(" ")[0]||"Account"):"Sign in";db.auth.onAuthStateChange(async(_e,s)=>{session=s;await profileLoad()});if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{})}
-$("#network").textContent=navigator.onLine?"Internet connected":"Offline";window.addEventListener("online",()=>{ $("#network").textContent="Internet connected";refresh()});window.addEventListener("offline",()=>$("#network").textContent="Offline — saved catalogue");start();
+$("#network").textContent=navigator.onLine?"Internet connected":"Offline";window.addEventListener("online",()=>{ $("#network").textContent="Internet connected";refresh()});window.addEventListener("offline",()=>$("#network").textContent="Offline — saved catalogue");start();async function adminDashboard(){
+  if(!session || profile?.role !== "admin"){
+    return toast("Administrator access only");
+  }
+
+  let r = await db.from("owner_applications")
+    .select("id,applicant_name,shop_name,shop_category,shop_location,phone,message,status,created_at")
+    .order("created_at",{ascending:false});
+
+  if(r.error) return toast(r.error.message);
+
+  let rows = r.data || [];
+
+  show("ShopLink Admin", rows.length ? rows.map(a => `
+    <div class="order">
+      <b>${esc(a.shop_name)}</b>
+      <small>${esc(a.applicant_name)} · ${esc(a.shop_category)} · ${esc(a.shop_location)}</small>
+      <small>Phone: ${esc(a.phone)} · Status: <b>${esc(a.status)}</b></small>
+      ${a.message ? `<p>${esc(a.message)}</p>` : ""}
+      ${a.status === "Pending" ? `
+        <div class="tabs">
+          <button data-approve="${a.id}">Approve</button>
+          <button data-decline="${a.id}">Decline</button>
+        </div>` : ""}
+    </div>`).join("") : "<p>No shop applications yet.</p>");
+
+  $("#sheet").querySelectorAll("[data-approve]").forEach(b => {
+    b.onclick = () => reviewApplication(b.dataset.approve,"Approved");
+  });
+
+  $("#sheet").querySelectorAll("[data-decline]").forEach(b => {
+    b.onclick = () => reviewApplication(b.dataset.decline,"Declined");
+  });
+}
+
+async function reviewApplication(id,decision){
+  if(profile?.role !== "admin") return toast("Administrator access only");
+
+  let r = await db.rpc("shoplink_review_owner_application",{
+    p_application_id:id,
+    p_decision:decision
+  });
+
+  if(r.error) return toast(r.error.message);
+
+  toast("Application " + decision.toLowerCase());
+  adminDashboard();
+}
+
+$("#account").addEventListener("click",()=>{
+  setTimeout(()=>{
+    if(session && profile?.role === "admin" && !$("#adminOpen")){
+      let btn = document.createElement("button");
+      btn.id = "adminOpen";
+      btn.className = "full";
+      btn.textContent = "Administrator dashboard";
+      btn.onclick = adminDashboard;
+      $("#sheet").prepend(btn);
+    }
+  },100);
+});
