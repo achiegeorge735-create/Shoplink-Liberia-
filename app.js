@@ -236,4 +236,84 @@ async function start(){
 }
 window.addEventListener("online",()=>{$("#network").textContent="Internet connected";refresh();});
 window.addEventListener("offline",()=>{$("#network").textContent="Offline — saved catalogue";});
-start().catch(error=>{console.error(error);toast("ShopLink could not start: "+(error.message||error));});
+start().catch(error=>{console.error(error);toast("ShopLink could not start: "+(error.message||error));});// SHOPLINK PAYMENT VERIFICATION UPDATE
+
+async function orderHistory(){
+  if(!session){auth();return;}
+  const r=await db.from("orders")
+    .select("id,shop_id,total,currency,status,created_at,payment_method,payment_reference,payment_status,order_items(product_name,quantity,line_total)")
+    .eq("customer_id",session.user.id)
+    .order("created_at",{ascending:false});
+  if(r.error)return toast(r.error.message);
+  const rows=r.data||[];
+  show("My Orders",rows.length?rows.map(o=>`
+    <div class="order">
+      <b>${esc(shop(o.shop_id).name)}</b>
+      <small>${money(o.total,o.currency)} · ${esc(o.status)}</small>
+      <p>Payment method: ${esc(o.payment_method||"Not recorded")}</p>
+      <p>Payment status: ${esc(o.payment_status||"Not recorded")}</p>
+      ${o.payment_reference?`<p>Transaction ID: ${esc(o.payment_reference)}</p>`:""}
+      ${(o.order_items||[]).map(i=>`<p>${esc(i.product_name)} × ${i.quantity} — ${money(i.line_total,o.currency)}</p>`).join("")}
+    </div>`).join(""):"<p>No orders yet.</p>");
+}
+
+async function sellerOrders(shopId){
+  if(!session){auth();return;}
+  const own=await db.from("shops").select("id,name")
+    .eq("id",shopId).eq("owner_id",session.user.id).maybeSingle();
+  if(own.error)return toast(own.error.message);
+  if(!own.data)return toast("You are not authorized to view these orders.");
+
+  const r=await db.from("orders")
+    .select("id,customer_name,customer_phone,delivery_address,notes,total,currency,status,created_at,payment_method,payment_reference,payment_status,order_items(product_name,quantity,line_total)")
+    .eq("shop_id",shopId).order("created_at",{ascending:false});
+  if(r.error)return toast(r.error.message);
+
+  const cr=await db.from("shoplink_commissions")
+    .select("order_id,gross_amount,commission_amount,currency")
+    .eq("shop_id",shopId);
+  if(cr.error)return toast(cr.error.message);
+
+  const commissions=Object.fromEntries((cr.data||[]).map(c=>[c.order_id,c]));
+  const cards=(r.data||[]).map(o=>{
+    const c=commissions[o.id];
+    return `<div class="order">
+      <b>Order #${esc(o.id.slice(0,8))}</b>
+      <small>${new Date(o.created_at).toLocaleString()}</small>
+      <p>Customer: ${esc(o.customer_name)}</p>
+      <p>Phone: ${esc(o.customer_phone)}</p>
+      <p>Delivery: ${esc(o.delivery_address||"Not provided")}</p>
+      <p>Payment method: ${esc(o.payment_method||"Not recorded")}</p>
+      <p>Transaction ID: ${esc(o.payment_reference||"Not provided")}</p>
+      <p>Payment status: ${esc(o.payment_status||"Not recorded")}</p>
+      ${(o.order_items||[]).map(i=>`<p>${esc(i.product_name)} × ${i.quantity} — ${money(i.line_total,o.currency)}</p>`).join("")}
+      <p>Order total: ${money(o.total,o.currency)}</p>
+      ${c?`<p>ShopLink commission (5%): ${money(c.commission_amount,c.currency)}</p><p>Seller share (95%): ${money(Number(c.gross_amount)-Number(c.commission_amount),c.currency)}</p>`:""}
+      <p>Order status: ${esc(o.status)}</p>
+      ${o.payment_status==="pending_verification"?`<button data-verify="${esc(o.id)}">Verify payment — Mark as Paid</button>`:""}
+      ${o.status==="Pending"?`<button data-order="${esc(o.id)}" data-status="Accepted">Accept</button> <button data-order="${esc(o.id)}" data-status="Cancelled">Reject</button>`:""}
+      ${o.status==="Accepted"?`<button data-order="${esc(o.id)}" data-status="Preparing">Start preparing</button>`:""}
+      ${o.status==="Preparing"?`<button data-order="${esc(o.id)}" data-status="Ready">Mark ready</button>`:""}
+      ${o.status==="Ready"?`<button data-order="${esc(o.id)}" data-status="Completed">Complete order</button>`:""}
+    </div>`;
+  }).join("");
+
+  show(own.data.name+" — Orders",
+    `<p class="muted">Only mark a mobile money payment as paid after checking that the money was actually received.</p>`+
+    (cards||"<p>No orders received yet.</p>"));
+
+  $("#sheet").querySelectorAll("[data-verify]").forEach(b=>{
+    b.onclick=()=>verifySellerPayment(b.dataset.verify,shopId);
+  });
+  $("#sheet").querySelectorAll("[data-order]").forEach(b=>{
+    b.onclick=()=>updateSellerOrderStatus(b.dataset.order,b.dataset.status,shopId);
+  });
+}
+
+async function verifySellerPayment(orderId,shopId){
+  if(!confirm("Have you checked your mobile money account and confirmed receipt of this payment?"))return;
+  const r=await db.rpc("shoplink_verify_order_payment",{p_order_id:orderId});
+  if(r.error)return toast(r.error.message);
+  toast("Payment marked as paid");
+  sellerOrders(shopId);
+                     }
